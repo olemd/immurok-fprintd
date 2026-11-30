@@ -374,7 +374,9 @@ async fn cannot_verify_someone_else() {
     let env = start_service(tmp, bus, addr, run);
     let (_c, dev) = client(&env).await;
 
-    let () = dev.call("Claim", &("root",)).await.unwrap();
+    // `nobody`, never the user running the tests (CI runs them as root, and
+    // root verifying root is legitimately allowed).
+    let () = dev.call("Claim", &("nobody",)).await.unwrap();
     let e = dev
         .call::<_, _, ()>("VerifyStart", &("any",))
         .await
