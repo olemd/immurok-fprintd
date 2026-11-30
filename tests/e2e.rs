@@ -360,3 +360,35 @@ async fn daemon_down_means_no_prints() {
     let dev_path: zbus::OwnedObjectPath = mgr.call("GetDefaultDevice", &()).await.unwrap();
     assert_eq!(dev_path.as_str(), DEV);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn cannot_verify_someone_else() {
+    // In dev mode our own uid may name another user (as root/admins can in
+    // production). The verify must still be refused: the requester (us) is
+    // not the user being authenticated, the way another user's `su owner`
+    // or `pkexec` would not be. No owner file, so only this check applies.
+    let Some((tmp, bus, addr, run)) = setup(None) else {
+        return;
+    };
+    let fake = start_fake_daemon(&run, 0b1, AuthScript::Lines(vec!["OK:AUTHENTICATED"]));
+    let env = start_service(tmp, bus, addr, run);
+    let (_c, dev) = client(&env).await;
+
+    let () = dev.call("Claim", &("root",)).await.unwrap();
+    let e = dev
+        .call::<_, _, ()>("VerifyStart", &("any",))
+        .await
+        .unwrap_err();
+    assert_eq!(err_name(e), "net.reactivated.Fprint.Error.PermissionDenied");
+    // Not left half-started, and the daemon was never asked.
+    let e = dev.call::<_, _, ()>("VerifyStop", &()).await.unwrap_err();
+    assert_eq!(
+        err_name(e),
+        "net.reactivated.Fprint.Error.NoActionInProgress"
+    );
+    let reqs = fake.requests.lock().unwrap().clone();
+    assert!(
+        !reqs.iter().any(|r| r.starts_with("AUTH:")),
+        "daemon got {reqs:?}"
+    );
+}

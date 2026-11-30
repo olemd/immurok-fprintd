@@ -124,6 +124,8 @@ struct Caller {
     sender: String,
     uid: u32,
     pid: Option<u32>,
+    /// The caller's pidfd, when the bus hands one out (ProcessFD).
+    pidfd: Option<zbus::OwnedFd>,
 }
 
 #[derive(Clone)]
@@ -156,10 +158,12 @@ impl Device {
         let uid = creds
             .unix_user_id()
             .ok_or_else(|| FprintError::Internal("caller uid unknown".into()))?;
+        let pid = creds.process_id();
         Ok(Caller {
             sender,
             uid,
-            pid: creds.process_id(),
+            pid,
+            pidfd: creds.into_process_fd(),
         })
     }
 
@@ -382,6 +386,21 @@ impl Device {
             )));
         }
 
+        // Who started this PAM conversation, and for which service. Never
+        // from anything the caller can choose: see caller.rs.
+        let identity = caller::identify(
+            caller.uid,
+            caller.pid,
+            caller.pidfd.as_ref().map(std::os::fd::AsFd::as_fd),
+        )
+        .map_err(|e| {
+            tracing::warn!(
+                "refusing verify from {}: cannot identify caller: {e}",
+                caller.sender
+            );
+            FprintError::PermissionDenied("Cannot identify the requesting process".into())
+        })?;
+
         // Reserve the device for this verify before the first await, so two
         // overlapping VerifyStart calls cannot both get through.
         let (claim_id, generation, username) = {
@@ -414,6 +433,22 @@ impl Device {
             }
         };
 
+        // Only the user who started the conversation may be verified: stops
+        // another user's `su <owner>` or `pkexec` (owner picked as admin)
+        // from being approved by the owner's touch.
+        let target_uid = users::uid_of(&username);
+        if !target_uid.is_some_and(|t| caller::may_verify(identity.requester, t)) {
+            undo(&self.shared);
+            tracing::warn!(
+                "refusing verify for {username}: requested by {:?} via {}",
+                identity.requester,
+                caller.sender
+            );
+            return Err(FprintError::PermissionDenied(format!(
+                "Fingerprint can only authenticate the user who asked, not {username}"
+            )));
+        }
+
         let enrolled = self.enrolled(&username).await;
         let wanted_enrolled =
             finger_name == "any" || enrolled.iter().any(|(_, n)| *n == finger_name);
@@ -427,8 +462,7 @@ impl Device {
         // The device matches any of its enrolled prints; it cannot be told to
         // accept only one finger. So a specific finger_name is accepted (if
         // enrolled) but any enrolled finger will verify.
-        // Never from anything the caller can choose: see caller.rs.
-        let service = caller::service_for_caller(caller.uid, caller.pid);
+        let service = identity.service;
         tracing::info!(
             "verify for {username} (service {service}) by {}",
             caller.sender
