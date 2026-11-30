@@ -20,8 +20,9 @@ socket, the same way the app's own PAM module does.
 | `EnrollStart` / `EnrollStop` | not yet: enroll in the immurok app |
 | `DeleteEnrolledFinger(s)` | not yet: delete in the immurok app |
 
-Tested against a fake daemon (`cargo test`). With a real device, listing
-prints has been checked; verify still needs a root test.
+Tested against a fake daemon (`cargo test`), and on real hardware: listing
+prints and `fprintd-verify` work with immurok 0.9.4 on Debian (installed
+from the .deb). `pam_fprintd` (sudo, GDM) not yet tried.
 
 ## How it works
 
