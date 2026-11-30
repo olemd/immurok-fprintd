@@ -1,3 +1,19 @@
+immurok-fprintd (0.1.1-1) unstable; urgency=high
+
+  * Security: the PAM service sent to immurok-daemon was taken from the
+    caller's process name, which can be chosen by starting a program
+    through a symlink. Within 3 s of a fingerprint screen unlock that let
+    sudo or su be approved with no touch. The service now comes from the
+    caller's real executable, only for root callers, and su, login and
+    screen lockers are no longer mapped.
+  * Security: only the user who started the PAM conversation can be
+    verified. Another local user's `su <owner>`, or `pkexec` with the
+    owner picked as admin, is refused instead of waiting for the owner's
+    touch. polkit's socket-activated helper is resolved to the agent that
+    asked; the systemd drop-in allows pidfd_getfd for this.
+
+ -- olemd <olemd@glemt.net>  Mon, 30 Nov 2026 15:00:00 +0100
+
 immurok-fprintd (0.1.0-1) unstable; urgency=medium
 
   * Initial release: fprintd D-Bus API (device listing, claim, verify)
