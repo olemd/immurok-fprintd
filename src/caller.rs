@@ -6,12 +6,9 @@
 //!
 //! # The PAM service name
 //!
-//! The immurok daemon decides per PAM service whether a touch may answer it
-//! (the Features page: sudo / polkit / screen unlock), and it approves some
-//! services *without a touch* for a few seconds after certain events (3 s of
-//! `polkit-1`/`login` after a fingerprint screen unlock, 10 s of `sudo` after
-//! an `imk run --agent` approval). fprintd's D-Bus API never says which
-//! service is asking, so we infer it:
+//! The immurok daemon applies its per-service settings (the Features page:
+//! sudo / polkit / screen unlock) by PAM service name. fprintd's D-Bus API
+//! never says which service is asking, so we infer it, from facts only:
 //!
 //! - **Only root callers get a named service.** Every real PAM host we map
 //!   (sudo, polkit's helper, gdm's session worker) talks to us as root. An
@@ -19,19 +16,16 @@
 //! - **The host is identified by its executable, not its name.** We resolve
 //!   `/proc/<pid>/exe` and compare the full path against a fixed list in
 //!   root-owned directories. `/proc/<pid>/comm` is *not* used: it is the
-//!   basename of whatever path was exec'd, so starting setuid sudo through a
-//!   symlink called `login` would choose the service.
-//! - **Hosts not on the list get `"fprintd"`**, which is in no touch-free
-//!   window. That includes su, login(1) and screen lockers.
+//!   basename of whatever path was exec'd, so anyone could choose it with a
+//!   symlink.
+//! - **Hosts not on the list get `"fprintd"`.** That includes su, login(1)
+//!   and screen lockers.
 //!
 //! # The requesting user
 //!
-//! The daemon checks that an AUTH is *for* the device owner, but not who
-//! *asked*. So another local user running `su <owner>`, or `pkexec` with
-//! the owner picked as the admin identity, would get a request approved by
-//! the owner's next touch (for example the touch that unlocks the screen).
-//! We close that here: a verify is only forwarded when the user who started
-//! the PAM conversation is the user being authenticated.
+//! A verify is only forwarded when the user who started the PAM
+//! conversation is the user being authenticated, so nobody can have
+//! someone else verified through us:
 //!
 //! - **Unprivileged caller** (fprintd-verify, a screen locker running as the
 //!   user): the requester is the caller.

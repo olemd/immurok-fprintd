@@ -433,9 +433,8 @@ impl Device {
             }
         };
 
-        // Only the user who started the conversation may be verified: stops
-        // another user's `su <owner>` or `pkexec` (owner picked as admin)
-        // from being approved by the owner's touch.
+        // Only the user who started the conversation may be verified
+        // (see caller.rs).
         let target_uid = users::uid_of(&username);
         if !target_uid.is_some_and(|t| caller::may_verify(identity.requester, t)) {
             undo(&self.shared);

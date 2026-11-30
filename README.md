@@ -32,24 +32,19 @@ from the .deb). `pam_fprintd` (sudo, GDM) not yet tried.
   (sudo / polkit / screen unlock) are respected, and pre-auth windows work.
   The fingerprint is matched on the device; this service only relays the
   verdict.
-- **Which PAM service is asking** is not part of fprintd's API, and it
-  matters: the daemon skips the touch for some services for a few seconds
-  (after a fingerprint screen unlock, or after an `imk run --agent`
-  approval). So it is only taken from things a caller cannot choose. The
-  caller must be root, and its real executable (`/proc/<pid>/exe`, not the
-  process name) must be one of a fixed list: `/usr/bin/sudo` → `sudo`,
-  polkit's `polkit-agent-helper-1` → `polkit-1`, gdm's
-  `gdm-session-worker` → `gdm-fingerprint`. Everything else, including su,
-  login and screen lockers, gets `fprintd`. That is in no touch-free window,
-  and the daemon files it under its sudo toggle.
-- **Only the person who asked can be verified.** The daemon checks that a
-  request is *for* the device owner, not who *asked*. So without this,
-  another local user's `su <owner>`, or a `pkexec` with the owner picked as
-  admin, could be approved by the owner's next touch. A verify is only
-  forwarded when the user who started the PAM conversation is the user
-  being authenticated. For sudo, su and other root PAM hosts that is the
-  host's real uid. For polkit's socket-activated helper it is the polkit
-  agent at the other end of the helper's stdin, read with `pidfd_getfd` and
+- **Which PAM service is asking** is not part of fprintd's API. The
+  service name decides which immurok setting applies, so it is only taken
+  from facts a caller cannot choose. The caller must be root, and its real
+  executable (`/proc/<pid>/exe`, not the process name) must be one of a
+  fixed list: `/usr/bin/sudo` → `sudo`, polkit's `polkit-agent-helper-1` →
+  `polkit-1`, gdm's `gdm-session-worker` → `gdm-fingerprint`. Everything
+  else, including su, login and screen lockers, gets `fprintd`, which the
+  daemon files under its sudo toggle.
+- **Only the person who asked can be verified.** A verify is only forwarded
+  when the user who started the PAM conversation is the user being
+  authenticated. For sudo, su and other root PAM hosts that is the host's
+  real uid. For polkit's socket-activated helper it is the polkit agent at
+  the other end of the helper's stdin, read with `pidfd_getfd` and
   `SO_PEERCRED` (the drop-in allows that one syscall). gdm's session worker
   counts as someone at the greeter. Anything else, including root-run hosts
   like sshd or login(1), and `sudo fprintd-verify <user>`, is refused, and
