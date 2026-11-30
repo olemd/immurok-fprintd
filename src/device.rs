@@ -427,7 +427,8 @@ impl Device {
         // The device matches any of its enrolled prints; it cannot be told to
         // accept only one finger. So a specific finger_name is accepted (if
         // enrolled) but any enrolled finger will verify.
-        let service = caller.pid.map(caller::service_for_pid).unwrap_or("fprintd");
+        // Never from anything the caller can choose: see caller.rs.
+        let service = caller::service_for_caller(caller.uid, caller.pid);
         tracing::info!(
             "verify for {username} (service {service}) by {}",
             caller.sender

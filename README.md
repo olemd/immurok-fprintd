@@ -32,12 +32,16 @@ from the .deb). `pam_fprintd` (sudo, GDM) not yet tried.
   (sudo / polkit / screen unlock) are respected, and pre-auth windows work.
   The fingerprint is matched on the device; this service only relays the
   verdict.
-- **Which PAM service is asking** is not part of fprintd's API. It is worked
-  out from the calling process: `sudo` → `sudo`, polkit's helper →
-  `polkit-1`, gdm's session worker → `gdm-fingerprint`, other lockers →
-  `login`, and anything else → `fprintd`, which the daemon files under its
-  sudo toggle. A wrong guess only changes which toggle applies. A touch is
-  always required.
+- **Which PAM service is asking** is not part of fprintd's API, and it
+  matters: the daemon skips the touch for some services for a few seconds
+  (after a fingerprint screen unlock, or after an `imk run --agent`
+  approval). So it is only taken from things a caller cannot choose. The
+  caller must be root, and its real executable (`/proc/<pid>/exe`, not the
+  process name) must be one of a fixed list: `/usr/bin/sudo` → `sudo`,
+  polkit's `polkit-agent-helper-1` → `polkit-1`, gdm's
+  `gdm-session-worker` → `gdm-fingerprint`. Everything else, including su,
+  login and screen lockers, gets `fprintd`. That is in no touch-free window,
+  and the daemon files it under its sudo toggle.
 - **Finger names**: the device has five unnamed slots. Enrolled slots are
   reported under names from `/var/lib/immurok-fprintd/fingers.json`, or
   under default names (right index, left index, …) when the file has none.
