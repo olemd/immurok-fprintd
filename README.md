@@ -128,6 +128,17 @@ immurok-fprintd --session \      # session bus, relaxed checks: development only
 `--session` mode skips polkit for callers running as your own uid and accepts
 a socket directory you own. Never use it for real authentication.
 
+## Releasing
+
+1. Bump `version` in `Cargo.toml` and add a matching entry at the top of
+   `debian/changelog`. Its bullet points become the release notes.
+2. `git tag v<version> && git push origin v<version>`
+
+The *Release* workflow tests and builds amd64 and arm64 packages in
+`debian:12`, installs each one in Debian 12, Debian 13 and Ubuntu 24.04, and
+attaches the `.deb`s and `SHA256SUMS` to a GitHub release. Running it by hand
+(Actions → Release → Run workflow) builds and verifies without publishing.
+
 ## License
 
 [Apache License 2.0](LICENSE), the same as the immurok Linux companion app.

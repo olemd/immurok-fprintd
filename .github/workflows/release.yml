@@ -1,0 +1,135 @@
+name: Release
+
+# Release:   bump version in Cargo.toml + add a debian/changelog entry,
+#            then  git tag v0.2.0 && git push origin v0.2.0
+# Dry run:   Actions → Release → Run workflow. Builds and verifies; the
+#            packages are kept as workflow artifacts, no release is made.
+#
+# Build once per architecture in debian:12 (the oldest glibc we target, so
+# the package installs on everything newer), then install the .deb for real
+# in each supported distribution container before publishing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_DEB_VERSION: 3.4.1
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Tag, Cargo.toml and debian/changelog must agree
+        id: ver
+        run: |
+          set -euo pipefail
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          # First line: "immurok-fprintd (0.1.0-1) unstable; urgency=medium"
+          DV=$(head -n1 debian/changelog | sed -n 's/^immurok-fprintd (\(.*\)-[0-9][0-9]*).*/\1/p')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          [ "$DV" = "$V" ] || { echo "debian/changelog top entry is '$DV', Cargo.toml is '$V'"; exit 1; }
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            [ "$TAG" = "$V" ] || { echo "tag v$TAG != Cargo version $V"; exit 1; }
+          fi
+          echo "version $V ok"
+
+  build:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:12
+    # `run` steps in a container default to sh, which rejects pipefail.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Build dependencies
+        run: |
+          apt-get update -qq
+          # dbus: the end-to-end tests start a private dbus-daemon.
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            build-essential dpkg-dev curl ca-certificates git dbus
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+      - name: Test
+        run: |
+          set -euo pipefail
+          cargo test --release --locked
+      - name: cargo-deb
+        run: cargo install --locked cargo-deb --version "$CARGO_DEB_VERSION"
+      - name: Package
+        run: |
+          set -euo pipefail
+          cargo deb --locked --output dist/
+          cp packaging/verify-deb.sh dist/
+          ls -l dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/verify-deb.sh
+          if-no-files-found: error
+
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        image: ['debian:12', 'debian:13', 'ubuntu:24.04']
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: dist
+      - name: Install / check / remove
+        run: sh dist/verify-deb.sh dist
+
+  release:
+    if: github.event_name == 'push'
+    needs: [preflight, build, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: deb-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums + release notes
+        run: |
+          set -euo pipefail
+          cd dist && sha256sum -- *.deb > SHA256SUMS && cat SHA256SUMS && cd ..
+          # Notes = the bullet lines of the top debian/changelog entry.
+          awk 'NR > 1 && /^ -- /{exit} NR > 1' debian/changelog | sed 's/^  //' > notes.md
+          cat notes.md
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: v${{ needs.preflight.outputs.version }}
+          body_path: notes.md
+          files: |
+            dist/*.deb
+            dist/SHA256SUMS
