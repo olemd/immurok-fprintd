@@ -1,0 +1,12 @@
+#!/bin/sh
+# Pick up the fprintd.service drop-in and, if fprintd is running, restart it
+# so net.reactivated.Fprint is now served by immurok-fprintd.
+# (Same daemon-reload guard debhelper generates.)
+set -e
+
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+    deb-systemd-invoke try-restart fprintd.service >/dev/null || true
+fi
+
+exit 0

@@ -1,0 +1,6 @@
+immurok-fprintd (0.1.0-1) unstable; urgency=medium
+
+  * Initial release: fprintd D-Bus API (device listing, claim, verify)
+    backed by immurok-daemon. Enrollment and deletion not yet supported.
+
+ -- olemd <olemd@glemt.net>  Mon, 30 Nov 2026 12:00:00 +0100

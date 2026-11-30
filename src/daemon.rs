@@ -167,8 +167,10 @@ impl DaemonClient {
             .map_err(|e| DaemonError::Unavailable(format!("{}: {e}", self.socket_dir.display())))?;
         let mode = md.permissions().mode();
         let ok = if self.relaxed_trust {
-            // Still refuse the obviously unsafe cases; accept our own uid.
-            dir_trusted(md.is_dir(), mode, md.uid(), Some(users::current_uid()))
+            // Still refuse the obviously unsafe cases; accept our own uid
+            // (fake daemon) as well as the real daemon user.
+            dir_trusted(md.is_dir(), mode, md.uid(), users::uid_of(DAEMON_USER))
+                || dir_trusted(md.is_dir(), mode, md.uid(), Some(users::current_uid()))
         } else {
             dir_trusted(md.is_dir(), mode, md.uid(), users::uid_of(DAEMON_USER))
         };
@@ -196,7 +198,7 @@ impl DaemonClient {
         let peer = peer_uid(&stream)
             .map_err(|e| DaemonError::Untrusted(format!("SO_PEERCRED failed: {e}")))?;
         let allowed = if self.relaxed_trust {
-            peer == 0 || peer == users::current_uid()
+            peer == 0 || peer == users::current_uid() || Some(peer) == users::uid_of(DAEMON_USER)
         } else {
             peer == 0 || Some(peer) == users::uid_of(DAEMON_USER)
         };

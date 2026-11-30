@@ -1,0 +1,19 @@
+#!/bin/sh
+# The drop-in is gone: go back to the real fprintd. On purge, also remove
+# our finger-name map.
+set -e
+
+case "$1" in
+    remove|purge)
+        if [ -d /run/systemd/system ]; then
+            systemctl --system daemon-reload >/dev/null || true
+            deb-systemd-invoke try-restart fprintd.service >/dev/null || true
+        fi
+        ;;
+esac
+
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/immurok-fprintd
+fi
+
+exit 0

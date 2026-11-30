@@ -2,6 +2,11 @@
 name = "immurok-fprintd"
 version = "0.1.0"
 edition = "2024"
+# edition 2024 and let-chains need Rust 1.88+.
+rust-version = "1.88"
+description = "fprintd D-Bus API for the immurok BLE fingerprint key"
+authors = ["olemd <olemd@glemt.net>"]
+readme = "README.md"
 
 [dependencies]
 futures-util = "0.3.34"
@@ -15,3 +20,36 @@ zbus = { version = "6.5.0", default-features = false, features = ["tokio", "serv
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[profile.release]
+# A small root daemon: strip it and let panics abort.
+strip = true
+lto = true
+panic = "abort"
+
+# Debian package (`cargo deb`, or scripts/build-deb.sh for a release build
+# against Debian 12's glibc). Library dependencies come from dpkg-shlibdeps
+# ($auto); the rest are listed here.
+[package.metadata.deb]
+name = "immurok-fprintd"
+section = "admin"
+priority = "optional"
+extended-description = """\
+Serves fprintd's D-Bus API (net.reactivated.Fprint) with the immurok \
+BLE fingerprint key, so pam_fprintd, GDM, GNOME Settings and \
+fprintd-verify can use it. It talks to immurok-daemon over its local \
+socket. Installing this package replaces fprintd's service (through a \
+systemd drop-in) while keeping fprintd's PAM module and polkit policy. \
+Do not use it alongside a built-in fingerprint reader."""
+# fprintd provides the D-Bus/polkit policy and the unit we drop into.
+# immurok (the daemon) and libpam-fprintd are needed to be useful, but
+# immurok is not in the Debian archive, so Depends would make apt refuse.
+depends = "$auto, fprintd"
+recommends = "immurok, libpam-fprintd"
+maintainer-scripts = "debian/"
+changelog = "debian/changelog"
+assets = [
+    ["target/release/immurok-fprintd", "usr/libexec/immurok-fprintd", "755"],
+    ["packaging/fprintd.service.d/immurok.conf", "usr/lib/systemd/system/fprintd.service.d/immurok-fprintd.conf", "644"],
+    ["README.md", "usr/share/doc/immurok-fprintd/README.md", "644"],
+]

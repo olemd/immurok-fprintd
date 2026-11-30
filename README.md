@@ -20,8 +20,8 @@ socket, the same way the app's own PAM module does.
 | `EnrollStart` / `EnrollStop` | not yet: enroll in the immurok app |
 | `DeleteEnrolledFinger(s)` | not yet: delete in the immurok app |
 
-Tested against a fake daemon (`cargo test`). **Not yet tested with real
-hardware.**
+Tested against a fake daemon (`cargo test`). With a real device, listing
+prints has been checked; verify still needs a root test.
 
 ## How it works
 
@@ -78,28 +78,41 @@ What it relies on:
 `RETRY` lines come from the `pam_immurok` protocol. The 0.9.4 daemon does not
 send them yet, so for now a wrong finger usually just ends in `DENY:FP_DENIED`.
 
-## Install (manual, for now)
+## Install
 
-Requires fprintd's package to be installed (for `pam_fprintd`, the polkit
-policy and the D-Bus policy). Do not run a built-in reader at the same time:
-the drop-in replaces fprintd entirely.
+### Debian / Ubuntu package
+
+```bash
+scripts/build-deb.sh          # release build in a debian:12 container (rootless podman) → dist/
+# or, quicker, on this machine:  cargo deb --locked --output dist/
+sudo apt install ./dist/immurok-fprintd_<version>-1_amd64.deb
+
+fprintd-list "$USER"
+fprintd-verify
+```
+
+The package needs `fprintd`, recommends `immurok` and `libpam-fprintd`, and
+installs:
+
+- `/usr/libexec/immurok-fprintd`
+- `/usr/lib/systemd/system/fprintd.service.d/immurok-fprintd.conf`, which
+  makes `fprintd.service` run immurok-fprintd. Installing restarts a running
+  fprintd; removing the package reloads systemd and the real fprintd is back.
+
+Do not run a built-in reader at the same time: the drop-in replaces fprintd
+entirely. The package never edits `/etc/pam.d`. Enable `pam_fprintd` yourself
+(`sudo pam-auth-update`) for the services you want, and remove `pam_immurok`
+from those services: the two modules are not meant to be stacked.
+
+### Manual
 
 ```bash
 cargo build --release
 sudo install -m 0755 target/release/immurok-fprintd /usr/libexec/immurok-fprintd
 sudo install -D -m 0644 packaging/fprintd.service.d/immurok.conf \
     /etc/systemd/system/fprintd.service.d/immurok.conf
-sudo systemctl daemon-reload
-sudo systemctl restart fprintd    # or let D-Bus activation start it
-
-fprintd-list "$USER"
-fprintd-verify
+sudo systemctl daemon-reload && sudo systemctl restart fprintd
 ```
-
-Then enable `pam_fprintd` for the services you want (for example
-`pam-auth-update` on Debian/Ubuntu, `authselect enable-feature with-fingerprint`
-on Fedora). Remove `pam_immurok` from those services: the two modules are not
-meant to be stacked.
 
 To undo: `sudo rm /etc/systemd/system/fprintd.service.d/immurok.conf && sudo systemctl daemon-reload && sudo systemctl restart fprintd`.
 
