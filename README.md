@@ -1,0 +1,115 @@
+# immurok-fprintd
+
+Use the [immurok](https://github.com/immurok/app-linux-rs) BLE fingerprint key
+through the standard **fprintd** D-Bus API (`net.reactivated.Fprint`), so that
+`pam_fprintd`, GDM's fingerprint login, GNOME Settings and `fprintd-verify`
+work with it.
+
+It is a small standalone service. It does not link to or build against the
+immurok companion app; it talks to the running `immurok-daemon` over its Unix
+socket, the same way the app's own PAM module does.
+
+## Status
+
+| fprintd call | Status |
+|---|---|
+| `Manager.GetDevices` / `GetDefaultDevice` | done |
+| `ListEnrolledFingers` | done |
+| `Claim` / `Release` (released automatically if the client leaves the bus) | done |
+| `VerifyStart` / `VerifyStop` | done |
+| `EnrollStart` / `EnrollStop` | not yet: enroll in the immurok app |
+| `DeleteEnrolledFinger(s)` | not yet: delete in the immurok app |
+
+Tested against a fake daemon (`cargo test`). **Not yet tested with real
+hardware.**
+
+## How it works
+
+- **Verify** is sent to the daemon as `AUTH:<user>:<service>`, the request
+  `pam_immurok` uses. The daemon's own rules therefore still apply: only the
+  device owner can authenticate, the toggles on the immurok *Features* page
+  (sudo / polkit / screen unlock) are respected, and pre-auth windows work.
+  The fingerprint is matched on the device; this service only relays the
+  verdict.
+- **Which PAM service is asking** is not part of fprintd's API. It is worked
+  out from the calling process: `sudo` → `sudo`, polkit's helper →
+  `polkit-1`, gdm's session worker → `gdm-fingerprint`, other lockers →
+  `login`, and anything else → `fprintd`, which the daemon files under its
+  sudo toggle. A wrong guess only changes which toggle applies. A touch is
+  always required.
+- **Finger names**: the device has five unnamed slots. Enrolled slots are
+  reported under names from `/var/lib/immurok-fprintd/fingers.json`, or
+  under default names (right index, left index, …) when the file has none.
+  The device accepts any enrolled finger, whatever name was asked for.
+- **Retries**: the daemon's `RETRY:<n>` progress lines become
+  `verify-retry-scan`. Policy refusals (not the owner, service switched off,
+  busy) become `verify-unknown-error`, so `pam_fprintd` falls back to the
+  password instead of retrying.
+- **Trust**: the service runs as root and acts on the daemon's answer, so
+  before connecting it checks that `/run/immurok` is a real directory owned
+  by root or `immurok` and not writable by group/other. It also checks that
+  the socket's peer is root or `immurok`. Only a final line starting with
+  `OK` counts as a match.
+- **polkit** uses fprintd's own action ids, so distribution defaults and
+  local rules apply as before.
+
+## Compatibility with immurok-daemon
+
+This service depends on the daemon's **internal, unversioned** socket protocol
+and on one of its state files. Upstream can change either without notice. If
+that happens, nothing fails at build time: fingerprint verification stops
+working and PAM falls back to the password. Check this list after upgrading
+immurok.
+
+Written and checked against **immurok 0.9.4** (app-linux-rs commit `72247ff`).
+
+What it relies on:
+
+| Interface | Used for |
+|---|---|
+| socket `/run/immurok/pam.sock`, directory owned by root/`immurok`, not group/world-writable | everything |
+| one request per connection, `\n`-terminated; reply `OK:…` / `DENY:…` / `ERROR:…` | everything |
+| `FP:LIST` → `OK:<bitmap>` (bit n = slot n; slots 0–4 authenticate, 5 = host switch) | `ListEnrolledFingers` |
+| `AUTH:<user>:<service>:hints` → optional `RETRY:<n>` lines, then the final line; closing the socket cancels | `VerifyStart` / `VerifyStop` |
+| `DENY:FP_DENIED`, `DENY:TIMEOUT` = no match; `DENY:NOT_CONNECTED` = device away | result mapping |
+| root may send any request (the daemon's `authorize()` lets uid 0 through) | running as root |
+| `/var/lib/immurok/owner` holds the owner's uid | hiding prints from other users |
+
+`RETRY` lines come from the `pam_immurok` protocol. The 0.9.4 daemon does not
+send them yet, so for now a wrong finger usually just ends in `DENY:FP_DENIED`.
+
+## Install (manual, for now)
+
+Requires fprintd's package to be installed (for `pam_fprintd`, the polkit
+policy and the D-Bus policy). Do not run a built-in reader at the same time:
+the drop-in replaces fprintd entirely.
+
+```bash
+cargo build --release
+sudo install -m 0755 target/release/immurok-fprintd /usr/libexec/immurok-fprintd
+sudo install -D -m 0644 packaging/fprintd.service.d/immurok.conf \
+    /etc/systemd/system/fprintd.service.d/immurok.conf
+sudo systemctl daemon-reload
+sudo systemctl restart fprintd    # or let D-Bus activation start it
+
+fprintd-list "$USER"
+fprintd-verify
+```
+
+Then enable `pam_fprintd` for the services you want (for example
+`pam-auth-update` on Debian/Ubuntu, `authselect enable-feature with-fingerprint`
+on Fedora). Remove `pam_immurok` from those services: the two modules are not
+meant to be stacked.
+
+To undo: `sudo rm /etc/systemd/system/fprintd.service.d/immurok.conf && sudo systemctl daemon-reload && sudo systemctl restart fprintd`.
+
+## Development
+
+```bash
+cargo test                       # unit tests + end-to-end tests (need dbus-daemon)
+immurok-fprintd --session \      # session bus, relaxed checks: development only
+    --socket-dir DIR --owner-file FILE --state-dir DIR
+```
+
+`--session` mode skips polkit for callers running as your own uid and accepts
+a socket directory you own. Never use it for real authentication.
