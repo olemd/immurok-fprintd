@@ -7,6 +7,7 @@ rust-version = "1.88"
 description = "fprintd D-Bus API for the immurok BLE fingerprint key"
 authors = ["olemd <olemd@glemt.net>"]
 readme = "README.md"
+license = "Apache-2.0"
 
 [dependencies]
 futures-util = "0.3.34"
@@ -48,6 +49,7 @@ depends = "$auto, fprintd"
 recommends = "immurok, libpam-fprintd"
 maintainer-scripts = "debian/"
 changelog = "debian/changelog"
+copyright = "2026, olemd <olemd@glemt.net>"
 assets = [
     ["target/release/immurok-fprintd", "usr/libexec/immurok-fprintd", "755"],
     ["packaging/fprintd.service.d/immurok.conf", "usr/lib/systemd/system/fprintd.service.d/immurok-fprintd.conf", "644"],

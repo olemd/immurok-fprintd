@@ -127,3 +127,7 @@ immurok-fprintd --session \      # session bus, relaxed checks: development only
 
 `--session` mode skips polkit for callers running as your own uid and accepts
 a socket directory you own. Never use it for real authentication.
+
+## License
+
+[Apache License 2.0](LICENSE), the same as the immurok Linux companion app.
